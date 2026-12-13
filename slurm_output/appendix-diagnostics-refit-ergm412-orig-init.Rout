@@ -1,0 +1,327 @@
+
+R version 4.5.1 (2025-06-13) -- "Great Square Root"
+Copyright (C) 2025 The R Foundation for Statistical Computing
+Platform: x86_64-pc-linux-gnu
+
+R is free software and comes with ABSOLUTELY NO WARRANTY.
+You are welcome to redistribute it under certain conditions.
+Type 'license()' or 'licence()' for distribution details.
+
+  Natural language support but running in an English locale
+
+R is a collaborative project with many contributors.
+Type 'contributors()' for more information and
+'citation()' on how to cite R or R packages in publications.
+
+Type 'demo()' for some demos, 'help()' for on-line help, or
+'help.start()' for an HTML browser interface to help.
+Type 'q()' to quit R.
+
+- Project '/oscar/home/akhann16/code/net-ergm-v4plus' loaded. [renv 1.0.7]
+> # Appendix diagnostics for the final model (refit-ergm412-orig-init).
+> # Outputs (in appendix-ergm-diagnostics/):
+> #   violins-all.pdf     100 simulated networks vs. target, all 29 statistics
+> #   mcmc-trace.pdf      trace of the 1,000 draws from the last estimation phase
+> #   mcmc-density.pdf    density of the same draws
+> #   diagnostics.csv     one row per statistic (labels, targets, MCMC and simulation summaries)
+> 
+> library(renv)
+
+Attaching package: ‘renv’
+
+The following objects are masked from ‘package:stats’:
+
+    embed, update
+
+The following objects are masked from ‘package:utils’:
+
+    history, upgrade
+
+The following objects are masked from ‘package:base’:
+
+    autoload, load, remove, use
+
+> renv::activate()
+> 
+> library(network)
+
+‘network’ 1.20.0 (2026-02-06), part of the Statnet Project
+* ‘news(package="network")’ for changes since last version
+* ‘citation("network")’ for citation information
+* ‘https://statnet.org’ for help, support, and other information
+
+> library(ergm)
+
+‘ergm’ 4.12.0 (2026-02-17), part of the Statnet Project
+* ‘news(package="ergm")’ for changes since last version
+* ‘citation("ergm")’ for citation information
+* ‘https://statnet.org’ for help, support, and other information
+
+‘ergm’ 4 is a major update that introduces some backwards-incompatible
+changes. Please type ‘news(package="ergm")’ for a list of major
+changes.
+
+> library(ergm.userterms.hepcep) # dnf term
+Loading required package: statnet.common
+
+Attaching package: ‘statnet.common’
+
+The following objects are masked from ‘package:base’:
+
+    attr, order, replace
+
+
+‘ergm.userterms.hepcep’ 3.1.1 (2020-02-01), part of the Statnet Project
+* ‘news(package="ergm.userterms.hepcep")’ for changes since last version
+* ‘citation("ergm.userterms.hepcep")’ for citation information
+* ‘https://statnet.org’ for help, support, and other information
+
+NOTE: If you use custom ERGM terms based on ‘ergm.userterms’ version
+prior to 3.1, you will need to perform a one-time update of the package
+boilerplate files (the files that you did not write or modify) from
+‘ergm.userterms’ 3.1 or later. See help('eut-upgrade') for
+instructions.
+
+> library(coda)
+> library(ggplot2)
+> library(qs)
+qs 0.27.3. Announcement: https://github.com/qsbase/qs/issues/103
+> library(here)
+here() starts at /oscar/home/akhann16/code/net-ergm-v4plus
+> 
+> run_label <- "refit-ergm412-orig-init"
+> out_dir <- here("appendix-ergm-diagnostics")
+> dir.create(out_dir, showWarnings = FALSE)
+> 
+> # Fit and simulated networks ----------
+> load(here("fit-ergms", "out", run_label, paste0(run_label, ".RData")))
+> fit <- fit.stepwise.dnf.odeg.01.indeg
+> sims <- qread(here("simulate-from-ergms", "out", paste0(run_label, "_sim_results_100.qs")))
+> 
+> stat_names <- names(coef(fit))
+> stopifnot(length(fit$target.stats) == length(stat_names))
+> targets <- setNames(fit$target.stats, stat_names)
+> 
+> # Readable labels ----------
+> race <- c("1" = "White", "2" = "Black", "3" = "Hispanic", "4" = "Other")
+> sex <- c(M = "Male", F = "Female")
+> age <- c("1" = "Under 26", "0" = "26+")
+> label_stat <- function(s) {
++   p <- strsplit(s, ".", fixed = TRUE)[[1]]
++   arrow <- " to "
++   if (s == "edges") return("Edges")
++   if (grepl("^idegree", s)) return(paste("In-degree", sub("idegree", "", s)))
++   if (grepl("^odegree", s)) return(paste("Out-degree", sub("odegree", "", s)))
++   if (grepl("^mix.sex", s)) return(paste0("Sex: ", sex[p[3]], arrow, sex[p[4]]))
++   if (grepl("^mix.young", s)) return(paste0("Age: ", age[p[3]], arrow, age[p[4]]))
++   if (grepl("^mix.race", s)) return(paste0("Race: ", race[p[4]], arrow, race[p[5]]))
++   if (grepl("^dnf", s)) return(paste0(ifelse(p[3] == "1", "Chicago", "Outside Chicago"),
++                                       ", ", ifelse(p[4] == "n", "near", "far")))
++   s
++ }
+> labels <- vapply(stat_names, label_stat, "")
+> lab_factor <- function(x) factor(labels[x], levels = labels)
+> 
+> # Statistics of the 100 simulated networks ----------
+> sim_stats <- t(sapply(sims, function(nw) summary(fit$formula, basis = nw)))
+> colnames(sim_stats) <- stat_names
+> 
+> # Draws recorded in the last estimation phase (deviations from target) ----------
+> draws <- as.matrix(as.mcmc.list(fit$sample)[[1]])[, stat_names]
+> 
+> # Diagnostics table ----------
+> geweke <- geweke.diag(as.mcmc(draws), frac1 = 0.1, frac2 = 0.5)$z
+> diag_tab <- data.frame(
++   statistic = stat_names,
++   label = labels,
++   target = targets,
++   mcmc_mean_dev = colMeans(draws),
++   mcmc_pct_dev = 100 * colMeans(draws) / targets,
++   mcmc_lag1_autocorr = autocorr.diag(as.mcmc(draws), lags = 1)[1, ],
++   mcmc_geweke_z = geweke[stat_names],
++   sim_mean = colMeans(sim_stats),
++   sim_q025 = apply(sim_stats, 2, quantile, 0.025),
++   sim_q975 = apply(sim_stats, 2, quantile, 0.975),
++   sim_ess = effectiveSize(as.mcmc(sim_stats))[stat_names],
++   row.names = NULL
++ )
+> diag_tab$sim_target_in_95 <- with(diag_tab, target >= sim_q025 & target <= sim_q975)
+> write.csv(diag_tab, file.path(out_dir, "diagnostics.csv"), row.names = FALSE)
+> print(diag_tab, digits = 3)
+          statistic                      label  target mcmc_mean_dev
+1             edges                      Edges 22959.9        84.290
+2       mix.sex.M.F        Sex: Male to Female  6061.4       -76.454
+3       mix.sex.F.M        Sex: Female to Male  6281.8       -28.003
+4       mix.sex.M.M          Sex: Male to Male  7576.8       -89.422
+5     mix.young.1.0       Age: Under 26 to 26+  1910.3        -1.252
+6     mix.young.0.1       Age: 26+ to Under 26  1928.6        -0.486
+7     mix.young.1.1  Age: Under 26 to Under 26  1763.3        11.914
+8  mix.race.num.2.1       Race: Black to White  1376.2         0.825
+9  mix.race.num.3.1    Race: Hispanic to White  1346.6         0.578
+10 mix.race.num.4.1       Race: Other to White   439.5         1.695
+11 mix.race.num.1.2       Race: White to Black  1232.7         2.752
+12 mix.race.num.2.2       Race: Black to Black  2045.7         4.611
+13 mix.race.num.3.2    Race: Hispanic to Black    42.9         0.521
+14 mix.race.num.4.2       Race: Other to Black    73.0         1.218
+15 mix.race.num.1.3    Race: White to Hispanic  1503.6         4.020
+16 mix.race.num.2.3    Race: Black to Hispanic   665.4         0.951
+17 mix.race.num.3.3 Race: Hispanic to Hispanic  2466.8        12.444
+18 mix.race.num.4.3    Race: Other to Hispanic   139.1         0.954
+19 mix.race.num.1.4       Race: White to Other   541.9         5.594
+20 mix.race.num.2.4       Race: Black to Other    45.5        -0.466
+21 mix.race.num.3.4    Race: Hispanic to Other    42.9        -0.578
+22 mix.race.num.4.4       Race: Other to Other    36.5        -1.292
+23         idegree0                In-degree 0 20666.7        -1.836
+24         idegree1                In-degree 1  6499.5         7.434
+25         odegree0               Out-degree 0 19387.2       -82.686
+26         odegree1               Out-degree 1  6469.3         6.634
+27  dnf.chicago.1.n              Chicago, near 10492.7        96.500
+28  dnf.chicago.1.f               Chicago, far  5257.8        17.589
+29  dnf.chicago.2.n      Outside Chicago, near  3742.5       225.178
+   mcmc_pct_dev mcmc_lag1_autocorr mcmc_geweke_z sim_mean sim_q025 sim_q975
+1       0.36712             0.6710       -3.2365  22788.5  22331.9  23295.9
+2      -1.26132             0.5917       -0.6684   6008.6   5829.5   6190.9
+3      -0.44578             0.5882       -2.9855   6265.3   6120.7   6450.2
+4      -1.18022             0.6265       -2.3811   7520.5   7265.4   7689.7
+5      -0.06553             0.4946       -6.1751   1894.7   1811.4   1979.6
+6      -0.02518             0.4382        1.0126   1899.5   1820.8   1991.2
+7       0.67564             0.4909       -1.4458   1720.0   1635.6   1813.7
+8       0.05995             0.4940        1.2161   1357.3   1293.5   1432.0
+9       0.04295             0.4710       -3.6746   1330.8   1263.0   1390.0
+10      0.38571             0.6097       -1.0538    437.8    405.0    487.6
+11      0.22322             0.4440       -0.0523   1235.5   1172.8   1298.4
+12      0.22538             0.6384        0.9186   2053.2   1956.5   2142.0
+13      1.21332            -0.0215        0.1402     39.7     27.0     52.0
+14      1.66881             0.2925       -0.8518     73.2     59.0     87.0
+15      0.26732             0.4831       -1.3259   1476.6   1406.8   1553.0
+16      0.14298             0.4361        0.8783    659.2    612.9    704.6
+17      0.50444             0.7694       -0.5953   2451.9   2353.9   2546.6
+18      0.68555             0.4531       -0.5989    131.9    111.0    153.5
+19      1.03234             0.5460       -0.6501    552.5    490.4    598.6
+20     -1.02430             0.2514       -1.4418     45.1     31.0     59.5
+21     -1.34636             0.2219        0.3785     45.9     33.0     57.0
+22     -3.53989             0.4436       -0.7228     36.4     24.5     47.0
+23     -0.00888             0.3979        2.8827  20727.9  20494.9  20934.2
+24      0.11438             0.1985        1.1830   6479.0   6310.9   6627.5
+25     -0.42650             0.5158        4.6796  19471.9  19271.6  19642.8
+26      0.10255             0.1911       -1.6515   6426.0   6307.8   6535.6
+27      0.91969             0.8724       -0.9571  10449.7  10237.8  10637.0
+28      0.33453             0.1157       -4.0945   5216.7   5061.1   5357.5
+29      6.01684             0.8972       -2.2028   3635.3   3542.8   3833.2
+   sim_ess sim_target_in_95
+1    11.46             TRUE
+2     5.84             TRUE
+3    12.79             TRUE
+4     9.76             TRUE
+5    28.09             TRUE
+6    60.80             TRUE
+7    29.02             TRUE
+8    47.17             TRUE
+9    29.92             TRUE
+10   40.45             TRUE
+11   22.31             TRUE
+12   27.67             TRUE
+13   52.71             TRUE
+14   51.17             TRUE
+15   35.40             TRUE
+16   33.30             TRUE
+17   10.46             TRUE
+18   43.84             TRUE
+19    9.58             TRUE
+20   64.01             TRUE
+21   78.79             TRUE
+22   18.97             TRUE
+23   16.20             TRUE
+24   56.71             TRUE
+25   21.37             TRUE
+26  100.00             TRUE
+27    9.14             TRUE
+28  100.00             TRUE
+29    7.20             TRUE
+> 
+> # Violin plots, all statistics ----------
+> sim_long <- data.frame(stat = rep(stat_names, each = nrow(sim_stats)),
++                        value = as.vector(sim_stats))
+> sim_long$label <- lab_factor(sim_long$stat)
+> tgt_df <- data.frame(label = lab_factor(stat_names), target = targets)
+> 
+> p_violin <- ggplot(sim_long, aes(x = "", y = value)) +
++   geom_violin(fill = "#66C2A5", colour = "grey30") +
++   geom_hline(data = tgt_df, aes(yintercept = target), linewidth = 0.8) +
++   facet_wrap(~label, scales = "free_y", ncol = 5) +
++   labs(x = NULL, y = "Count across 100 simulated networks") +
++   theme_minimal(base_size = 9) +
++   theme(strip.text = element_text(face = "bold"), panel.grid.major.x = element_blank())
+> ggsave(file.path(out_dir, "violins-all.pdf"), p_violin, width = 10, height = 12)
+> 
+> # MCMC trace and density, all statistics ----------
+> draws_long <- data.frame(stat = rep(stat_names, each = nrow(draws)),
++                          draw = rep(seq_len(nrow(draws)), times = ncol(draws)),
++                          dev = as.vector(draws))
+> draws_long$label <- lab_factor(draws_long$stat)
+> 
+> p_trace <- ggplot(draws_long, aes(draw, dev)) +
++   geom_line(linewidth = 0.2) +
++   geom_hline(yintercept = 0, colour = "#E41A1C", linewidth = 0.4) +
++   facet_wrap(~label, scales = "free_y", ncol = 5) +
++   labs(x = "Draw (one every 1e6 proposals)", y = "Deviation from target") +
++   theme_minimal(base_size = 9) + theme(strip.text = element_text(face = "bold"))
+> ggsave(file.path(out_dir, "mcmc-trace.pdf"), p_trace, width = 10, height = 12)
+> 
+> p_density <- ggplot(draws_long, aes(dev)) +
++   geom_density(fill = "grey80") +
++   geom_vline(xintercept = 0, colour = "#E41A1C", linewidth = 0.4) +
++   facet_wrap(~label, scales = "free", ncol = 5) +
++   labs(x = "Deviation from target", y = "Density") +
++   theme_minimal(base_size = 9) + theme(strip.text = element_text(face = "bold"))
+> ggsave(file.path(out_dir, "mcmc-density.pdf"), p_density, width = 10, height = 12)
+> 
+> sessionInfo()
+R version 4.5.1 (2025-06-13)
+Platform: x86_64-pc-linux-gnu
+Running under: Oracle Linux Server 9.6
+
+Matrix products: default
+BLAS/LAPACK: /oscar/rt/9.6/25/x86_64_v3/openblas-0.3.29-c43sxfvfgffupjxo63lppxhr6hks6ild/lib/libopenblas-r0.3.29.so;  LAPACK version 3.12.0
+
+locale:
+ [1] LC_CTYPE=en_US.UTF-8       LC_NUMERIC=C              
+ [3] LC_TIME=en_US.UTF-8        LC_COLLATE=en_US.UTF-8    
+ [5] LC_MONETARY=en_US.UTF-8    LC_MESSAGES=en_US.UTF-8   
+ [7] LC_PAPER=en_US.UTF-8       LC_NAME=C                 
+ [9] LC_ADDRESS=C               LC_TELEPHONE=C            
+[11] LC_MEASUREMENT=en_US.UTF-8 LC_IDENTIFICATION=C       
+
+time zone: America/New_York
+tzcode source: internal
+
+attached base packages:
+[1] stats     graphics  grDevices datasets  utils     methods   base     
+
+other attached packages:
+[1] here_1.0.2                  qs_0.27.3                  
+[3] ggplot2_4.0.2               coda_0.19-4.1              
+[5] ergm.userterms.hepcep_3.1.1 statnet.common_4.13.0      
+[7] ergm_4.12.0                 network_1.20.0             
+[9] renv_1.0.7                 
+
+loaded via a namespace (and not attached):
+ [1] Matrix_1.7-5             trust_0.1-9              gtable_0.3.6            
+ [4] dplyr_1.2.0              compiler_4.5.1           Rcpp_1.1.1              
+ [7] tidyselect_1.2.1         stringr_1.6.0            parallel_4.5.1          
+[10] scales_1.4.0             fastmap_1.2.0            lattice_0.22-9          
+[13] R6_2.6.1                 labeling_0.4.3           generics_0.1.4          
+[16] robustbase_0.99-7        rbibutils_2.4.1          MASS_7.3-65             
+[19] tibble_3.3.1             rle_0.10.0               rprojroot_2.1.1         
+[22] stringfish_0.18.0        pillar_1.11.1            RColorBrewer_1.1-3      
+[25] rlang_1.1.7              cachem_1.1.0             stringi_1.8.7           
+[28] S7_0.2.1                 RcppParallel_5.1.11-2    memoise_2.0.1           
+[31] cli_3.6.5                withr_3.0.2              magrittr_2.0.4          
+[34] Rdpack_2.6.6             grid_4.5.1               lpSolveAPI_5.5.2.0-17.15
+[37] lifecycle_1.0.5          DEoptimR_1.1-4           vctrs_0.7.2             
+[40] glue_1.8.0               farver_2.1.2             RApiSerialize_0.1.4     
+[43] purrr_1.2.1              tools_4.5.1              pkgconfig_2.0.3         
+> 
+> proc.time()
+   user  system elapsed 
+183.791  10.703 201.909 
