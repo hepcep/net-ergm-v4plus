@@ -4,6 +4,7 @@
 #   mcmc-trace.pdf      trace of the 1,000 draws from the last estimation phase
 #   mcmc-density.pdf    density of the same draws
 #   diagnostics.csv     one row per statistic (labels, targets, MCMC and simulation summaries)
+#   degree-distribution.csv/.pdf  simulated vs. target numbers of persons at degrees 0 to 10
 
 library(renv)
 renv::activate()
@@ -114,5 +115,39 @@ p_density <- ggplot(draws_long, aes(dev)) +
   labs(x = "Deviation from target", y = "Density") +
   theme_minimal(base_size = 9) + theme(strip.text = element_text(face = "bold"))
 ggsave(file.path(out_dir, "mcmc-density.pdf"), p_density, width = 10, height = 12)
+
+# Degree distributions, including degrees not in the model ----------
+# Targets are numbers of persons by degree (0 to 20); only degrees 0 and 1 are model terms.
+dd <- readRDS(here("fit-ergms", "out", "processed_data.rds"))
+deg_df <- function(dir) {
+  tgt <- if (dir == "In-degree") dd$indegree_data else dd$outdegree_data
+  counts <- t(sapply(sims, function(nw)
+    if (dir == "In-degree") summary(nw ~ idegree(0:10)) else summary(nw ~ odegree(0:10))))
+  tg <- tgt[match(0:10, tgt[[1]]), ]
+  data.frame(direction = dir, degree = 0:10, modeled = 0:10 <= 1,
+             target = tg$mean_n,
+             target_lo = pmin(tg$lower_n, tg$upper_n), target_hi = pmax(tg$lower_n, tg$upper_n),
+             sim_mean = colMeans(counts),
+             sim_q025 = apply(counts, 2, quantile, 0.025),
+             sim_q975 = apply(counts, 2, quantile, 0.975))
+}
+deg_tab <- rbind(deg_df("In-degree"), deg_df("Out-degree"))
+deg_tab$pct_diff <- 100 * (deg_tab$sim_mean - deg_tab$target) / deg_tab$target
+write.csv(deg_tab, file.path(out_dir, "degree-distribution.csv"), row.names = FALSE)
+print(deg_tab, digits = 3)
+
+lab_t <- "Target (meta-analysis range)"; lab_s <- "Simulated (mean, 95% interval)"
+p_deg <- ggplot(deg_tab, aes(degree)) +
+  geom_errorbar(aes(ymin = target_lo, ymax = target_hi, colour = lab_t), width = 0.3) +
+  geom_point(aes(y = target, colour = lab_t, shape = lab_t), size = 2) +
+  geom_pointrange(aes(y = sim_mean, ymin = sim_q025, ymax = sim_q975, colour = lab_s, shape = lab_s),
+                  size = 0.3, position = position_nudge(x = 0.25)) +
+  scale_colour_manual(values = setNames(c("grey40", "#1B9E77"), c(lab_t, lab_s)), name = NULL) +
+  scale_shape_manual(values = setNames(c(16, 1), c(lab_t, lab_s)), name = NULL) +
+  scale_y_log10() + scale_x_continuous(breaks = 0:10) +
+  facet_wrap(~direction) +
+  labs(x = "Degree (only 0 and 1 are model terms)", y = "Number of persons (log scale)") +
+  theme_minimal(base_size = 10) + theme(legend.position = "bottom")
+ggsave(file.path(out_dir, "degree-distribution.pdf"), p_deg, width = 9, height = 4.5)
 
 sessionInfo()
