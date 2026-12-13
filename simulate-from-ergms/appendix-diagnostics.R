@@ -21,8 +21,10 @@ out_dir <- here("appendix-ergm-diagnostics")
 dir.create(out_dir, showWarnings = FALSE)
 
 # Fit and simulated networks ----------
-load(here("fit-ergms", "out", run_label, paste0(run_label, ".RData")))
-fit <- fit.stepwise.dnf.odeg.01.indeg
+fit_env <- new.env() # keep the saved workspace (incl. its own out_dir) separate
+load(here("fit-ergms", "out", run_label, paste0(run_label, ".RData")), envir = fit_env)
+fit <- fit_env$fit.stepwise.dnf.odeg.01.indeg
+environment(fit$formula) <- fit_env # terms like idegree(indeg.terms) look up their arguments here
 sims <- qread(here("simulate-from-ergms", "out", paste0(run_label, "_sim_results_100.qs")))
 
 stat_names <- names(coef(fit))
