@@ -1,8 +1,8 @@
 #!/bin/sh
 
 #SBATCH --job-name="try-degree2"
-#SBATCH --time=24:00:00
-#SBATCH --mem=32000
+#SBATCH --time=06:00:00
+#SBATCH --mem=16000
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --mail-type=ALL
