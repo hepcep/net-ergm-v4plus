@@ -24,6 +24,7 @@ Type 'q()' to quit R.
 > #   mcmc-trace.pdf      trace of the 1,000 draws from the last estimation phase
 > #   mcmc-density.pdf    density of the same draws
 > #   diagnostics.csv     one row per statistic (labels, targets, MCMC and simulation summaries)
+> #   degree-distribution.csv/.pdf  simulated vs. target numbers of persons at degrees 0 to 10
 > 
 > library(renv)
 
@@ -94,8 +95,10 @@ here() starts at /oscar/home/akhann16/code/net-ergm-v4plus
 > dir.create(out_dir, showWarnings = FALSE)
 > 
 > # Fit and simulated networks ----------
-> load(here("fit-ergms", "out", run_label, paste0(run_label, ".RData")))
-> fit <- fit.stepwise.dnf.odeg.01.indeg
+> fit_env <- new.env() # keep the saved workspace (incl. its own out_dir) separate
+> load(here("fit-ergms", "out", run_label, paste0(run_label, ".RData")), envir = fit_env)
+> fit <- fit_env$fit.stepwise.dnf.odeg.01.indeg
+> environment(fit$formula) <- fit_env # terms like idegree(indeg.terms) look up their arguments here
 > sims <- qread(here("simulate-from-ergms", "out", paste0(run_label, "_sim_results_100.qs")))
 > 
 > stat_names <- names(coef(fit))
@@ -276,6 +279,88 @@ here() starts at /oscar/home/akhann16/code/net-ergm-v4plus
 +   theme_minimal(base_size = 9) + theme(strip.text = element_text(face = "bold"))
 > ggsave(file.path(out_dir, "mcmc-density.pdf"), p_density, width = 10, height = 12)
 > 
+> # Degree distributions, including degrees not in the model ----------
+> # Targets are numbers of persons by degree (0 to 20); only degrees 0 and 1 are model terms.
+> dd <- readRDS(here("fit-ergms", "out", "processed_data.rds"))
+> deg_df <- function(dir) {
++   tgt <- if (dir == "In-degree") dd$indegree_data else dd$outdegree_data
++   counts <- t(sapply(sims, function(nw)
++     if (dir == "In-degree") summary(nw ~ idegree(0:10)) else summary(nw ~ odegree(0:10))))
++   tg <- tgt[match(0:10, tgt[[1]]), ]
++   data.frame(direction = dir, degree = 0:10, modeled = 0:10 <= 1,
++              target = tg$mean_n,
++              target_lo = pmin(tg$lower_n, tg$upper_n), target_hi = pmax(tg$lower_n, tg$upper_n),
++              sim_mean = colMeans(counts),
++              sim_q025 = apply(counts, 2, quantile, 0.025),
++              sim_q975 = apply(counts, 2, quantile, 0.975))
++ }
+> deg_tab <- rbind(deg_df("In-degree"), deg_df("Out-degree"))
+> deg_tab$pct_diff <- 100 * (deg_tab$sim_mean - deg_tab$target) / deg_tab$target
+> write.csv(deg_tab, file.path(out_dir, "degree-distribution.csv"), row.names = FALSE)
+> print(deg_tab, digits = 3)
+           direction degree modeled   target target_lo target_hi sim_mean
+idegree0   In-degree      0    TRUE 20666.67  18630.21   22562.4 20727.87
+idegree1   In-degree      1    TRUE  6499.50   5586.26    7503.6  6479.04
+idegree2   In-degree      2   FALSE  2657.25   2143.82    3248.9  1734.16
+idegree3   In-degree      3   FALSE  1169.96    920.04    1439.4  1267.54
+idegree4   In-degree      4   FALSE   533.52    415.73     645.0   821.11
+idegree5   In-degree      5   FALSE   248.32    193.51     290.9   480.71
+idegree6   In-degree      6   FALSE   117.14     91.83     131.8   258.12
+idegree7   In-degree      7   FALSE    55.79     44.17      59.9   132.02
+idegree8   In-degree      8   FALSE    26.76     21.46      27.3    59.83
+idegree9   In-degree      9   FALSE    12.90     10.51      12.5    25.38
+idegree10  In-degree     10   FALSE     6.25      5.18       5.7    10.46
+odegree0  Out-degree      0    TRUE 19387.20  17399.32   21019.4 19471.89
+odegree1  Out-degree      1    TRUE  6469.30   5868.40    7322.5  6425.96
+odegree2  Out-degree      2   FALSE  2968.26   2539.52    3543.9  3585.92
+odegree3  Out-degree      3   FALSE  1485.72   1228.95    1789.8  1505.00
+odegree4  Out-degree      4   FALSE   774.64    626.18     922.7   617.31
+odegree5  Out-degree      5   FALSE   413.58    328.67     481.5   246.95
+odegree6  Out-degree      6   FALSE   224.26    175.87     253.3    96.24
+odegree7  Out-degree      7   FALSE   122.94     95.40     134.0    35.16
+odegree8  Out-degree      8   FALSE    67.95     52.27      71.2    11.99
+odegree9  Out-degree      9   FALSE    37.79     28.86      38.0     4.05
+odegree10 Out-degree     10   FALSE    21.12     16.04      20.3     1.18
+          sim_q025 sim_q975 pct_diff
+idegree0   20494.9 20934.20    0.296
+idegree1    6310.9  6627.52   -0.315
+idegree2    1640.6  1814.62  -34.739
+idegree3    1184.7  1332.15    8.340
+idegree4     760.8   881.52   53.904
+idegree5     437.5   520.05   93.585
+idegree6     227.9   288.00  120.352
+idegree7     113.4   152.52  136.637
+idegree8      46.0    73.52  123.580
+idegree9      18.0    35.52   96.744
+idegree10      5.0    16.00   67.360
+odegree0   19271.6 19642.78    0.437
+odegree1    6307.8  6535.62   -0.670
+odegree2    3449.4  3689.00   20.809
+odegree3    1437.5  1567.53    1.298
+odegree4     571.4   668.10  -20.310
+odegree5     218.3   276.10  -40.290
+odegree6      79.0   114.52  -57.086
+odegree7      24.9    49.52  -71.401
+odegree8       6.0    18.00  -82.355
+odegree9       1.0     8.52  -89.283
+odegree10      0.0     3.00  -94.413
+> 
+> lab_t <- "Target (meta-analysis range)"; lab_s <- "Simulated (mean, 95% interval)"
+> p_deg <- ggplot(deg_tab, aes(degree)) +
++   geom_errorbar(aes(ymin = target_lo, ymax = target_hi, colour = lab_t), width = 0.3) +
++   geom_point(aes(y = target, colour = lab_t, shape = lab_t), size = 2) +
++   geom_pointrange(aes(y = sim_mean, ymin = sim_q025, ymax = sim_q975, colour = lab_s, shape = lab_s),
++                   size = 0.3, position = position_nudge(x = 0.25)) +
++   scale_colour_manual(values = setNames(c("grey40", "#1B9E77"), c(lab_t, lab_s)), name = NULL) +
++   scale_shape_manual(values = setNames(c(16, 1), c(lab_t, lab_s)), name = NULL) +
++   scale_y_log10() + scale_x_continuous(breaks = 0:10) +
++   facet_wrap(~direction) +
++   labs(x = "Degree (only 0 and 1 are model terms)", y = "Number of persons (log scale)") +
++   theme_minimal(base_size = 10) + theme(legend.position = "bottom")
+> ggsave(file.path(out_dir, "degree-distribution.pdf"), p_deg, width = 9, height = 4.5)
+Warning message:
+In scale_y_log10() : log-10 transformation introduced infinite values.
+> 
 > sessionInfo()
 R version 4.5.1 (2025-06-13)
 Platform: x86_64-pc-linux-gnu
@@ -324,4 +409,4 @@ loaded via a namespace (and not attached):
 > 
 > proc.time()
    user  system elapsed 
-183.791  10.703 201.909 
+252.163  12.570 270.573 
